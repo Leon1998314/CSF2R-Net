@@ -5,7 +5,7 @@ import torch.nn.functional as F
 from ultralytics.nn.modules import C3
 
 
-__all__ = ['SFFE','FFTUnit','C2f_FFT','C3k2_FFT','C3k2_SFFE']
+__all__ = ['CSFR','FFTUnit','C2f_FFT','C3k2_FFT','C3k2_CSFR']
 
 class SimpleGate(nn.Module):
     def forward(self, x):
@@ -114,7 +114,7 @@ class DynamicTanh(nn.Module):
             x = x * self.weight[:, None, None] + self.bias[:, None, None]
         return x
 
-class SFFE(nn.Module):
+class CSFR(nn.Module):
     def __init__(self, c, DW_Expand=2, dilations=[1, 4, 9], extra_depth_wise=True):
         super().__init__()
         self.dw_channel = DW_Expand * c
@@ -173,7 +173,7 @@ class Conv(nn.Module):
 
     def forward(self, x):
         return self.act(self.bn(self.conv(x)))
-
+    
     def forward_fuse(self, x):
         return self.act(self.conv(x))
 
@@ -201,7 +201,7 @@ class C2f_FFT(nn.Module):
         y = list(self.cv1(x).chunk(2, 1))
         y.extend(m(y[-1]) for m in self.m)
         return self.cv2(torch.cat(y, 1))
-
+    
     def forward_split(self, x):
         y = list(self.cv1(x).split((self.c, self.c), 1))
         y.extend(m(y[-1]) for m in self.m)
@@ -220,9 +220,9 @@ class C3k(C3):
         c_ = int(c2 * e)
         self.m = nn.Sequential(*(Bottleneck_FFT(c_, c_, shortcut, g, k=((3, 3), (3, 3)), e=1.0) for _ in range(n)))
 
-class C3k2_SFFE(C2f_FFT):
+class C3k2_CSFR(C2f_FFT):
     def __init__(self, c1, c2, n=1, c3k=False, e=0.5, g=1, shortcut=True):
         super().__init__(c1, c2, n, shortcut, g, e)
         self.m = nn.ModuleList(
-            C3k(self.c, self.c, 2, shortcut, g) if c3k else SFFE(self.c) for _ in range(n)
+            C3k(self.c, self.c, 2, shortcut, g) if c3k else CSFR(self.c) for _ in range(n)
         )

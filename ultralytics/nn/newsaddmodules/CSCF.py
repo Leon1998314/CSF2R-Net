@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-__all__ = ['CMGF']
+__all__ = ['CSCF ']
 
 
 def num_trainable_params(model):
@@ -92,7 +92,7 @@ class SpatialAtt(nn.Module):
         return self.sigmoid(attn)
 
 
-class CMGF(nn.Module):
+class CSCF (nn.Module):
     def __init__(self, dim):
         super().__init__()
         self.multi_fuse = MultiScaleCompFusion(dim)
@@ -118,14 +118,14 @@ class CMGF(nn.Module):
             nn.BatchNorm2d(dim),
             nn.Sigmoid()
         )
-
+    
         self.light_proj = nn.Sequential(
             nn.Conv2d(dim, dim, 3, padding=1, groups=dim),
             nn.Conv2d(dim, dim, 1),
             nn.BatchNorm2d(dim),
             nn.ReLU(inplace=True)
         )
-
+    
         self.out_map = nn.Sequential(
             nn.Conv2d(dim, dim, 1),
             nn.BatchNorm2d(dim),
@@ -133,34 +133,34 @@ class CMGF(nn.Module):
             nn.Conv2d(dim, dim, 1),
             nn.BatchNorm2d(dim)
         )
-
+    
         self.norm = nn.BatchNorm2d(dim)
         self.res_scale = nn.Parameter(torch.ones(1) * 0.15)
-
+    
     def forward(self, data):
         vis_feat, ir_feat = data[0], data[1]
         identity = vis_feat
-
+    
         # Dual attention enhancement
         vis_feat = self.ca(vis_feat) * self.sa(vis_feat)
         ir_feat = self.ca(ir_feat) * self.sa(ir_feat)
-
+    
         multi_feat = self.multi_fuse(vis_feat, ir_feat)
         modal_weight = F.softmax(self.modal_select(multi_feat), dim=1)
         w_vis, w_ir = modal_weight.split(1, dim=1)
-
+    
         vis_enh = w_vis * vis_feat + vis_feat
         ir_enh = w_ir * ir_feat + ir_feat
-
+    
         # Bidirectional gate
         gate_v = self.gate_vis(ir_enh)
         gate_i = self.gate_ir(vis_enh)
-
+    
         # Multi-path gated fusion
         fuse_total = vis_enh * gate_v + ir_enh * gate_i + vis_enh * gate_i + ir_enh * gate_v
         fuse_total = fuse_total / 3.0
-
+    
         mod_map = torch.sigmoid(self.light_proj(fuse_total))
         feat_out = self.out_map(mod_map * identity)
-
+    
         return self.norm(feat_out + self.res_scale * identity)
